@@ -211,7 +211,7 @@ class TUITests(unittest.IsolatedAsyncioTestCase):
     async def test_import_keeps_a_resumable_job_after_api_error(self):
         path = self.directory / "networks.csv"
         path.write_text("name,cidr,siteId\nNew site,10.55.0.0/24,42\n")
-        self.api.create_network.side_effect = [ApiError("Cisco returned HTTP 429."), 103]
+        self.api.create_network.side_effect = [ApiError("Cisco returned HTTP 400.", status=400), 103]
         async with self.app.run_test(size=(80, 24)) as pilot:
             await self.enter_networks(pilot)
             await pilot.press("f2")
@@ -231,6 +231,35 @@ class TUITests(unittest.IsolatedAsyncioTestCase):
             await self.ready(pilot)
             self.assertEqual(self.api.create_network.call_count, 2)
             self.assertTrue(self.app.query_one("#resume", Button).disabled)
+
+    async def test_pause_interrupts_create_autoresume_during_rate_limit_wait(self):
+        path = self.directory / "networks.csv"
+        path.write_text("name,cidr,siteId\nNew site,10.55.0.0/24,42\n")
+        self.api.create_network.side_effect = [ApiError("Too many requests", status=429, retry_after=60), 103]
+        async with self.app.run_test(size=(80, 24)) as pilot:
+            await self.enter_networks(pilot)
+            await pilot.press("f2")
+            self.app.query_one("#csv-path", Input).value = str(path)
+            await pilot.click("#validate-csv")
+            await self.ready(pilot)
+            await pilot.click("#create")
+            self.app.screen.query_one("#phrase", Input).value = "CREATE"
+            await pilot.press("enter")
+            status = self.app.query_one("#status", Static)
+            for _ in range(100):
+                if "resumes automatically in 60s" in str(status.render()):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                self.fail("The TUI did not show the automatic rate-limit wait")
+            await pilot.click("#pause")
+            await self.ready(pilot)
+            self.assertEqual(self.app.progress.next_item.state, "pending")
+            self.api.create_network.assert_called_once()
+            await pilot.click("#resume")
+            await self.ready(pilot)
+            self.assertEqual(self.api.create_network.call_count, 2)
+            self.assertIsNone(self.app.progress.next_item)
 
     async def test_rejected_key_does_not_leave_a_tui_create_job(self):
         path = self.directory / "networks.csv"
@@ -285,7 +314,8 @@ class TUITests(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_column_csv_uses_the_association_entered_for_the_batch(self):
         path = self.directory / "networks.csv"
-        long_name = "New site " + "L" * 60
+        long_name = "New site & service " + "L" * 60
+        preview_name = long_name.replace("&", "and")[:49]
         path.write_text(f"name,cidr\n{long_name},10.55.0.0/24\n")
         async with self.app.run_test(size=(60, 22)) as pilot:
             await self.enter_networks(pilot)
@@ -296,13 +326,13 @@ class TUITests(unittest.IsolatedAsyncioTestCase):
             await self.ready(pilot)
             await pilot.click("#create")
             preview_row = self.app.screen.query_one("#confirmation-networks", DataTable).get_row_at(0)
-            self.assertEqual(str(preview_row[0]), long_name[:49])
+            self.assertEqual(str(preview_row[0]), preview_name)
             self.assertEqual(str(preview_row[2]), "Tunnel 78")
             self.app.screen.query_one("#phrase", Input).value = "CREATE"
             await pilot.press("enter")
             await self.ready(pilot)
             self.api.create_network.assert_called_once_with(
-                {"name": long_name[:49], "ipAddress": "10.55.0.0", "prefixLength": 24, "tunnelId": 78}
+                {"name": preview_name, "ipAddress": "10.55.0.0", "prefixLength": 24, "tunnelId": 78}
             )
 
     async def test_pick_site_filters_and_applies_the_site_id_to_the_import(self):

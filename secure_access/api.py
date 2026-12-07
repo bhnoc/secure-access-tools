@@ -20,7 +20,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .activity import ACTIVITY_PAGE_SIZE, ActivityQuery
-from .networks import ASSOCIATIONS, capped_create_payload, network_identity
+from .networks import ASSOCIATIONS, network_identity, normalized_create_payload
 
 
 BASE = "https://api.sse.cisco.com"
@@ -31,6 +31,8 @@ REGIONAL_ACTIVITY = frozenset(("/reports.us/v2/activity", "/reports.eu/v2/activi
 ACTIVITY_PATHS = REGIONAL_ACTIVITY | {ACTIVITY}
 API_HOST = urlsplit(BASE).netloc
 PAGE_SIZE = 100
+MAX_VALIDATION_BODY = 4096
+MAX_VALIDATION_MESSAGE = 240
 DEPLOYMENT_WINDOWS = ((5, 1.0), (14, 60.0), (350, 1800.0))
 request_stop: ContextVar[Callable[[], bool] | None] = ContextVar("request_stop", default=None)
 
@@ -46,10 +48,13 @@ class Credentials:
 
 
 class ApiError(Exception):
-    def __init__(self, message: str, *, uncertain: bool = False, status: int | None = None):
+    def __init__(
+        self, message: str, *, uncertain: bool = False, status: int | None = None, retry_after: int | None = None,
+    ):
         super().__init__(message)
         self.uncertain = uncertain
         self.status = status
+        self.retry_after = retry_after
 
 
 class RequestStopped(Exception):
@@ -114,7 +119,11 @@ class RequestBudget:
         now = self.clock()
         remaining = ceil(self.retry_at - now)
         if remaining > 0:
-            raise ApiError(f"Cisco rate limit is active. Wait at least {remaining} seconds before retrying.", status=429)
+            raise ApiError(
+                f"Cisco rate limit is active. Wait at least {remaining} seconds before retrying.",
+                status=429,
+                retry_after=remaining,
+            )
         return now
 
     def _wait_for_slots(self, slots: int) -> float:
@@ -236,7 +245,7 @@ class SecureAccess:
         return record
 
     def create_network(self, payload: dict) -> int:
-        result = self.request("POST", NETWORKS, capped_create_payload(payload), expected=(200, 201))
+        result = self.request("POST", NETWORKS, normalized_create_payload(payload), expected=(200, 201))
         if not isinstance(result, dict) or not positive_id(result.get("originId")):
             raise ApiError("Cisco accepted the create but did not return an origin ID.", uncertain=True)
         return result["originId"]
@@ -334,8 +343,10 @@ class SecureAccess:
         except HTTPError as error:
             code = error.code
             hint = ""
+            retry_after = None
             if code == 429:
                 wait = retry_seconds(error.headers.get("Retry-After", "")) if error.headers else 0
+                retry_after = wait or None
                 if budget is not None:
                     budget.defer(wait or 1)
                 next_step = "searching again" if activity else "loading sites again" if sites else "resuming"
@@ -351,11 +362,17 @@ class SecureAccess:
                     hint = " Check the API key, expiration, and Internal Networks permissions."
             elif code in (400, 409, 422) and not activity and not sites and not token_request:
                 hint = " Check the subnet, association ID, and any conflicts in Secure Access."
+                if method == "POST" and path == NETWORKS:
+                    authorization = request.get_header("Authorization", "").removeprefix("Bearer ")
+                    detail = create_validation_message(error, authorization, self.credentials)
+                    if detail:
+                        hint = f" {detail}"
             error.close()
             raise ApiError(
                 f"{label} returned HTTP {code}.{hint}",
-                status=None if token_request else code,
+                status=code if code == 429 or not token_request else None,
                 uncertain=write and (code == 408 or not 400 <= code < 500),
+                retry_after=retry_after,
             ) from None
         except (URLError, OSError, HTTPException):
             raise ApiError(f"{label} could not be reached or the response was interrupted.", uncertain=write) from None
@@ -376,6 +393,23 @@ class ClientSession:
         if budgets is None:
             self.budgets[fingerprint] = (client.deployment_budget, client.activity_budget)
         return client
+
+
+def create_validation_message(error: HTTPError, bearer_token: str, credentials: Credentials) -> str:
+    try:
+        body = json.loads(error.read(MAX_VALIDATION_BODY))
+    except (HTTPException, OSError, ValueError):
+        return ""
+    message = body.get("message") if isinstance(body, dict) else None
+    if not isinstance(message, str):
+        return ""
+
+    encoded_key = base64.b64encode(f"{credentials.client_id}:{credentials.secret}".encode()).decode()
+    secrets = (bearer_token, credentials.client_id, credentials.secret, encoded_key)
+    for secret in sorted(filter(None, secrets), key=len, reverse=True):
+        message = message.replace(secret, "[redacted]")
+    printable = "".join(char if char.isprintable() else " " for char in message)
+    return " ".join(printable.split())[:MAX_VALIDATION_MESSAGE]
 
 
 def positive_id(value) -> bool:

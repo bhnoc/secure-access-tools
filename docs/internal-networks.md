@@ -13,7 +13,7 @@ Birmingham Lab,192.168.50.0/24
 
 | Column | Value |
 | --- | --- |
-| `name` | Printable display name. Import caps names at 49 characters before preview and creation. Use CSV quoting for commas. |
+| `name` | Printable display name. Import replaces `&` with `and`, then caps names at 49 characters before preview and creation. Use CSV quoting for commas. |
 | `cidr` | Private IPv4 CIDR with a prefix length from 8 through 32. |
 | `ipAddress`, `prefixLength` | An alternative to `cidr`, with the same address and prefix rules. |
 | `siteId` | Optional per-row association with an existing Secure Access Site. |
@@ -31,7 +31,7 @@ Choose **Pick site** to browse Secure Access sites by name or site ID and fill t
 3. The export uses `name,cidr,siteId,networkId,tunnelId`. It preserves any existing rows that the import validator rejects and reports the first issue. Review those rows before deleting networks you may need to recreate. An empty inventory produces a header-only file.
 4. To check the backup, open it in **Import CSV** and choose **Validate CSV**. The CSV holds network creation fields. Cisco assigns new origin IDs when you recreate networks.
 
-Exports preserve full names. If a name exceeds 49 characters, the export reports that import will shorten it. The importer checks for duplicates after shortening.
+Exports preserve the original names. The export reports the first import issue or name change, including ampersand replacement and the 49-character cap. The importer checks for duplicates after applying both rules.
 If the export refresh shows that a marked network changed or disappeared, mark it again after reviewing the refreshed inventory.
 
 In the numbered menu, choose **9** under **Network management** to export.
@@ -50,7 +50,8 @@ In the numbered menu, choose **9** under **Network management** to export.
 1. Reopen the tool on the same machine and account. **Progress** shows the latest job, including completed, pending, skipped, and uncertain operations. The job contains a copy of its inputs, so the original CSV can be moved after confirmation.
 2. Choose **Resume** to continue. **Pause** stops new requests, leaves unsent writes pending, and saves the outcomes of requests already sent. The tool resumes with the original API key ID. If its secret changes, use **Credentials** to save the new secret for that key.
 3. If a create response was lost, the tool checks the live inventory. When it finds one matching network, it marks the operation done. If no match appears, check the Secure Access portal before typing `RETRY`. A delayed inventory update can hide a successful create. An earlier delete is complete when Cisco reports the original ID is absent.
-4. For an HTTP 429, wait for the interval shown and then resume. For a rejected row, resolve the issue in Secure Access or use **Skip next** to skip that operation. To correct a saved CSV row, skip it, finish the job, then import the corrected row in a new job.
+4. When Cisco rate-limits a create batch with HTTP 429, the app automatically resumes after `Retry-After` or 60 seconds if Cisco supplies no usable delay. **Pause** interrupts the wait. An uncertain write or another API error still stops the batch for review. Rate-limited delete jobs use manual resume after the interval shown.
+5. For a rejected create, check the affected row in **Progress** for Cisco’s validation message when available. Resolve the issue in Secure Access or use **Skip next**. To correct a saved CSV row, skip it, finish the job, then import the corrected row in a new job.
 
 ### Batch workers
 

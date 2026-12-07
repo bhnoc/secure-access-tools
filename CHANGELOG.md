@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show Cisco’s validation reason for rejected creates in the job progress, with credentials redacted.
+- Automatically resume create batches after HTTP 429 and allow pausing during the cooldown.
 - Use `secure-access-tools.py` as the launcher and document both tools and their API permissions in the README.
 - Add a full-screen terminal app with keyboard and mouse navigation, filterable network selection, CSV preview, and masked credential entry.
 - Apply the BHNOC dark palette, keyboard focus, selection, and status styles throughout the full-screen interface.
@@ -10,6 +12,7 @@
 - Import a two-column name and CIDR CSV by setting one batch association for rows without an ID.
 - Add a searchable Secure Access site picker to set the CSV batch association.
 - Cap create names at 49 characters before preview and submission. Preserve full names in backups.
+- Replace ampersands with `and` before applying the create name cap.
 - Add optional concurrent create and delete batches with a shared API request budget and per-operation checkpoints.
 - Reserve delete capacity before target checks, stop admission at the failing worker, and carry request budgets across same-key client replacements.
 - List and delete selected or all Cisco Secure Access internal networks, and import them from CSV.

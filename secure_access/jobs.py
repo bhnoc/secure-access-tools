@@ -11,10 +11,11 @@ from pathlib import Path
 import sqlite3
 import stat
 from threading import Event
+from time import monotonic, sleep
 from typing import Callable
 
 from .api import ApiError, RequestStopped, SecureAccess, request_admission
-from .networks import ASSOCIATIONS, capped_create_payload, display_name, network_identity
+from .networks import ASSOCIATIONS, display_name, network_identity, normalized_create_payload
 
 
 STATE_LABELS = {
@@ -24,6 +25,8 @@ STATE_LABELS = {
     "skipped": "Skipped",
 }
 MAX_WORKERS = 3
+DEFAULT_RATE_LIMIT_WAIT = 60
+PAUSE_POLL_INTERVAL = 0.25
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -152,6 +155,12 @@ class JobStore:
         number, network, state, note = row
         return Item(number, json.loads(network), state, note)
 
+    def needs_verification(self, job_id: int) -> bool:
+        return bool(self.db.execute(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE job_id = ? AND state = 'in_flight')",
+            (job_id,),
+        ).fetchone()[0])
+
     def record(self, job: Job, item: Item, state: str, note: str) -> str:
         with self.db:
             self.db.execute(
@@ -198,6 +207,55 @@ def run_job(
     should_pause: Callable[[], bool] = lambda: False,
     workers: int = 1,
     start: tuple[str, list[dict]] | None = None,
+) -> None:
+    active = store.active()
+    action = start[0] if start is not None else active.action if active is not None else None
+    while True:
+        try:
+            return run_job_attempt(
+                store, api, emit=emit, approve_retry=approve_retry, should_pause=should_pause,
+                workers=workers, start=start,
+            )
+        except ApiError as error:
+            delay = rate_limit_delay(error)
+            if action != "create" or delay is None:
+                raise
+            active = store.active()
+            if active is not None:
+                if store.needs_verification(active.id):
+                    raise
+                start = None
+            emit(f"Cisco rate limit. Creation resumes automatically in {delay}s.")
+            if not wait_for_rate_limit(delay, should_pause):
+                emit("Job paused. Progress is saved." if active is not None else "Job paused before it was saved.")
+                return
+
+
+def rate_limit_delay(error: Exception) -> int | None:
+    if isinstance(error, ApiError) and error.status == 429 and not error.uncertain:
+        return error.retry_after or DEFAULT_RATE_LIMIT_WAIT
+    return None
+
+
+def wait_for_rate_limit(delay: int, should_pause: Callable[[], bool]) -> bool:
+    deadline = monotonic() + delay
+    while not should_pause():
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return True
+        sleep(min(PAUSE_POLL_INTERVAL, remaining))
+    return False
+
+
+def run_job_attempt(
+    store: JobStore,
+    api: SecureAccess,
+    *,
+    emit: Callable[[str], None],
+    approve_retry: Callable[[], bool],
+    should_pause: Callable[[], bool],
+    workers: int,
+    start: tuple[str, list[dict]] | None,
 ) -> None:
     if not 1 <= workers <= MAX_WORKERS:
         raise ValueError(f"Use between 1 and {MAX_WORKERS} batch workers.")
@@ -295,7 +353,7 @@ def parallel_safe(action: str, operations: list[Item]) -> bool:
     names = set()
     associations = defaultdict(list)
     for item in operations:
-        name, subnet, *association = network_identity(capped_create_payload(item.network))
+        name, subnet, *association = network_identity(normalized_create_payload(item.network))
         if name in names:
             return False
         names.add(name)
@@ -348,8 +406,7 @@ def run_parallel(store, job, operations, total, api, existing, emit, should_paus
                     store.record(job, item, "pending", "Paused before submitting the write.")
                 except Exception as error:
                     halt.set()
-                    if failure is None:
-                        failure = error
+                    failure = prioritize_batch_error(failure, error)
                     known = isinstance(error, (ApiError, ValueError))
                     uncertain = not known or isinstance(error, ApiError) and error.uncertain
                     note = str(error) if known else "Unexpected error. Verify the write outcome before resuming."
@@ -362,6 +419,16 @@ def run_parallel(store, job, operations, total, api, existing, emit, should_paus
     if failure is not None:
         raise failure
     return next_index == len(operations) and store.active() is None
+
+
+def prioritize_batch_error(current: Exception | None, error: Exception) -> Exception:
+    if current is None:
+        return error
+    current_delay = rate_limit_delay(current)
+    if current_delay is None:
+        return current
+    delay = rate_limit_delay(error)
+    return error if delay is None or delay > current_delay else current
 
 
 def parallel_write(api, action, item, target, should_stop, halt: Event) -> str:
@@ -381,9 +448,9 @@ def parallel_write(api, action, item, target, should_stop, halt: Event) -> str:
 
 
 def prepare_create(store, job, item, api, existing, approve_retry) -> tuple[dict, tuple] | str | None:
-    payload = capped_create_payload(item.network)
+    payload = normalized_create_payload(item.network)
     identity = network_identity(payload)
-    # A prior version could have sent the full saved name before losing its response.
+    # An older version could have sent the original name before losing its response.
     identities = (identity,) if payload is item.network else (identity, network_identity(item.network))
     matched = matching_origins(existing, identities)
     if item.state == "in_flight" and not matched:

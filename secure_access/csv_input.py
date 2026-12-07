@@ -4,7 +4,7 @@ import csv
 from ipaddress import IPv4Address, IPv4Network
 from typing import TextIO
 
-from .networks import ASSOCIATIONS, cap_network_name, network_identity
+from .networks import ASSOCIATIONS, network_identity, normalize_create_name
 
 PRIVATE_RANGES = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
@@ -75,7 +75,7 @@ def parse_row(row: dict[str, str], default_association: dict[str, int]) -> dict:
     name = row["name"]
     if not name or not name.isprintable():
         raise ValueError("name must be nonempty and contain only printable characters.")
-    name = cap_network_name(name)
+    name = normalize_create_name(name)
 
     address, _, prefix = row["cidr"].partition("/") if "cidr" in row else (
         row["ipAddress"], "/", row["prefixLength"]

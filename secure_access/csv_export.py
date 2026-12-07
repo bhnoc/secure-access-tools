@@ -69,8 +69,14 @@ def import_issue(source: TextIO, networks: list[dict]) -> str | None:
     except ValueError as error:
         return str(error)
     for position, (payload, network) in enumerate(zip(parsed, networks), 2):
-        if len(network["name"].strip()) > MAX_CREATE_NAME_LENGTH:
+        original = network["name"]
+        if "&" in original:
+            return (
+                f"Line {position} will replace ampersands with 'and' "
+                f"before applying the {MAX_CREATE_NAME_LENGTH}-character cap."
+            )
+        if len(original.strip()) > MAX_CREATE_NAME_LENGTH:
             return f"Line {position} has a name that will be capped at {MAX_CREATE_NAME_LENGTH} characters on import."
-        if payload["name"] != network["name"]:
+        if payload["name"] != original:
             return f"Line {position} has leading or trailing whitespace in the network name."
     return None

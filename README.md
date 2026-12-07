@@ -30,10 +30,10 @@ Create a Cisco Secure Access API key with the scopes for the tools you plan to u
 ## Network management
 
 1. In **Networks**, filter the inventory or use **Export all to CSV** to save a backup.
-2. To create networks, open **Import CSV**, enter the path to a backup or the two-column [example CSV](examples/internal-networks.csv), and choose **Pick site** or enter a **Batch association** for rows without one. Validate the file and review the preview. Names are capped at 49 characters.
+2. To create networks, open **Import CSV**, enter the path to a backup or the two-column [example CSV](examples/internal-networks.csv), and choose **Pick site** or enter a **Batch association** for rows without one. Validate the file and review the preview. The app replaces `&` with `and` before capping names at 49 characters.
 3. To delete networks, mark rows with **Space** or **Enter** and choose **Remove selected**, or choose **Remove all**. Review the preview and type the confirmation shown.
 
-The app saves progress as it runs. Use **Progress → Pause** or **Resume** to control a batch. Set **Batch workers** to **2** or **3** before starting or resuming to overlap independent requests. You can also launch with `python secure-access-tools.py --workers 3`. [Network management guide](docs/internal-networks.md)
+The app saves progress as it runs and automatically resumes create batches after Cisco’s rate-limit wait. Use **Progress → Pause** or **Resume** to control a batch. Set **Batch workers** to **2** or **3** before starting or resuming to overlap independent requests. You can also launch with `python secure-access-tools.py --workers 3`. [Network management guide](docs/internal-networks.md)
 
 ## Log viewer
 

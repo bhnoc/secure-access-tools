@@ -5,14 +5,16 @@ ASSOCIATIONS = ("siteId", "networkId", "tunnelId")
 MAX_CREATE_NAME_LENGTH = 49
 
 
-def cap_network_name(name: str) -> str:
+def normalize_create_name(name: str) -> str:
+    if "&" in name:
+        name = " and ".join(part.strip() for part in name.split("&")).strip()
     if len(name) <= MAX_CREATE_NAME_LENGTH:
         return name
     return name[:MAX_CREATE_NAME_LENGTH].rstrip()
 
 
-def capped_create_payload(network: dict) -> dict:
-    name = cap_network_name(network["name"])
+def normalized_create_payload(network: dict) -> dict:
+    name = normalize_create_name(network["name"])
     return network if name == network["name"] else {**network, "name": name}
 
 

@@ -63,6 +63,28 @@ class EntryPointTests(unittest.TestCase):
 
 
 class CSVTests(unittest.TestCase):
+    def test_ampersands_are_expanded_before_capping_names(self):
+        prefix = "A" * 42
+        parsed = read_networks(csv_source(f"R&D,10.20.0.0/24,42,,\n{prefix}&Work,10.21.0.0/24,42,,\n"))
+        self.assertEqual([network["name"] for network in parsed], ["R and D", f"{prefix} and Wo"])
+        self.assertEqual(len(parsed[1]["name"]), 49)
+
+    def test_import_checks_duplicates_after_expanding_ampersands(self):
+        rows = csv_source("Research & Development,10.20.0.0/24,42,,\nResearch and Development,10.20.0.0/24,42,,\n")
+        with self.assertRaisesRegex(ValueError, "Line 3.*Duplicate"):
+            read_networks(rows)
+
+    def test_backup_preserves_ampersands_and_explains_the_import_change(self):
+        original = {**REMOTE, "name": "Research & Development"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "inventory.csv"
+            result = export_networks(path, [original])
+            self.assertIn("replace ampersands", result.issue)
+            with path.open(encoding="utf-8", newline="") as source:
+                self.assertEqual(next(csv.DictReader(source))["name"], original["name"])
+                source.seek(0)
+                self.assertEqual(read_networks(source)[0]["name"], "Research and Development")
+
     def test_export_syncs_the_published_directory_entry_before_reporting_success(self):
         synced_directories = []
 
@@ -225,6 +247,14 @@ class APITests(unittest.TestCase):
         self.assertEqual(json.loads(request.data)["name"], "A" * 49)
         self.assertEqual(record["name"], "A" * 50)
 
+    def test_create_request_expands_ampersands_before_capping_the_api_payload(self):
+        self.opener.open.side_effect = [self.response(200, self.token), self.response(200, REMOTE)]
+        record = {**PAYLOAD, "name": "A" * 42 + "&Work"}
+        self.api.create_network(record)
+        request = self.opener.open.call_args.args[0]
+        self.assertEqual(json.loads(request.data)["name"], "A" * 42 + " and Wo")
+        self.assertEqual(record["name"], "A" * 42 + "&Work")
+
     def test_lists_all_pages_of_sites_with_their_association_ids(self):
         sites = [{"name": f"Site {index}", "siteId": index, "originId": 1000 + index}
                  for index in range(1, 102)]
@@ -286,7 +316,28 @@ class APITests(unittest.TestCase):
         with self.assertRaisesRegex(ApiError, "18 seconds") as caught:
             self.api.create_network(PAYLOAD)
         self.assertFalse(caught.exception.uncertain)
+        self.assertEqual(caught.exception.retry_after, 18)
         self.assertNotIn("test-secret", str(caught.exception))
+
+    def test_create_validation_error_shows_cisco_reason_without_credentials(self):
+        response_body = io.BytesIO(json.dumps({
+            "statusCode": 400,
+            "message": "Invalid internal network name.\nAuthorization: Bearer test-token test-id test-secret",
+        }).encode())
+        self.opener.open.side_effect = [
+            self.response(200, self.token),
+            HTTPError("url", 400, "Bad Request", {}, response_body),
+        ]
+
+        with self.assertRaises(ApiError) as caught:
+            self.api.create_network(PAYLOAD)
+
+        message = str(caught.exception)
+        self.assertIn("Invalid internal network name.", message)
+        self.assertFalse(caught.exception.uncertain)
+        self.assertNotIn("\n", message)
+        for credential in ("test-token", "test-id", "test-secret"):
+            self.assertNotIn(credential, message)
 
     def test_does_not_forward_auth_on_redirect(self):
         api = SecureAccess(Credentials("test-id", "test-secret"), interval=0)
@@ -362,6 +413,66 @@ class JobTests(unittest.TestCase):
 
     def run_saved(self, store, retry=lambda: False):
         run_job(store, self.client, emit=lambda _message: None, approve_retry=retry)
+
+    def test_rate_limited_create_resumes_without_repeating_completed_rows(self):
+        other = {**PAYLOAD, "name": "Other", "ipAddress": "10.21.0.0"}
+        self.client.create_network.side_effect = [
+            123, ApiError("rate limited", status=429, retry_after=3), 124,
+        ]
+        with JobStore(self.path) as store, patch("secure_access.jobs.wait_for_rate_limit", return_value=True) as wait:
+            job = store.start("create", self.client.fingerprint, [PAYLOAD, other])
+            self.run_saved(store)
+            self.assertEqual([item.state for item in store.items(job.id)], ["done", "done"])
+        self.assertEqual(wait.call_args.args[0], 3)
+        self.assertEqual(self.client.list_networks.call_count, 2)
+        self.assertEqual(self.client.create_network.call_args_list, [call(PAYLOAD), call(other), call(other)])
+
+    def test_rate_limit_before_saving_a_create_can_pause_or_retry(self):
+        for resume in (False, True):
+            path = self.path.parent.parent / f"resume-{resume}" / "progress.sqlite3"
+            self.client.list_networks.side_effect = [ApiError("rate limited", status=429), []]
+            self.client.create_network.reset_mock()
+            with (
+                self.subTest(resume=resume),
+                JobStore(path) as store,
+                patch("secure_access.jobs.wait_for_rate_limit", return_value=resume) as wait,
+            ):
+                run_job(store, self.client, emit=lambda _: None, approve_retry=lambda: False,
+                        start=("create", [PAYLOAD]))
+                self.assertEqual(wait.call_args.args[0], 60)
+                if resume:
+                    self.assertEqual(store.items(store.latest().id)[0].state, "done")
+                    self.client.create_network.assert_called_once_with(PAYLOAD)
+                else:
+                    self.assertIsNone(store.latest())
+                    self.client.create_network.assert_not_called()
+
+    def test_mixed_parallel_rate_limit_and_bad_input_stop_the_batch(self):
+        other = {**PAYLOAD, "name": "Other", "ipAddress": "10.21.0.0"}
+        barrier = Barrier(2, timeout=3)
+
+        def create(payload):
+            barrier.wait()
+            if payload == PAYLOAD:
+                raise ApiError("rate limited", status=429, retry_after=3)
+            raise ApiError("invalid network", status=400)
+
+        self.client.create_network.side_effect = create
+        with JobStore(self.path) as store, patch("secure_access.jobs.wait_for_rate_limit") as wait:
+            job = store.start("create", self.client.fingerprint, [PAYLOAD, other])
+            with self.assertRaisesRegex(ApiError, "invalid network"):
+                run_job(store, self.client, emit=lambda _: None, approve_retry=lambda: False, workers=2)
+            self.assertEqual([item.state for item in store.items(job.id)], ["pending", "pending"])
+        wait.assert_not_called()
+
+    def test_rate_limited_delete_still_stops_for_manual_resume(self):
+        self.client.delete_network.side_effect = ApiError("rate limited", status=429, retry_after=3)
+        with JobStore(self.path) as store, patch("secure_access.jobs.wait_for_rate_limit") as wait:
+            store.start("delete", self.client.fingerprint, [REMOTE])
+            with self.assertRaisesRegex(ApiError, "rate limited"):
+                self.run_saved(store)
+            self.assertEqual(store.next_item().state, "pending")
+        wait.assert_not_called()
 
     def test_numbered_menu_does_not_save_a_create_batch_before_authentication(self):
         self.client.list_networks.side_effect = ApiError("OAuth token rejected", status=401)
@@ -543,6 +654,18 @@ class JobTests(unittest.TestCase):
             self.client.create_network.assert_not_called()
             self.assertIsNone(store.active())
 
+    def test_saved_create_job_reconciles_original_ampersand_name(self):
+        original = {**PAYLOAD, "name": "Research & Development"}
+        with JobStore(self.path) as store:
+            for live_name in ("Research & Development", "Research and Development"):
+                with self.subTest(live_name=live_name):
+                    self.client.list_networks.return_value = [{**original, "name": live_name, "originId": 123}]
+                    job = store.start("create", "tenant-a", [original])
+                    store.record(job, store.next_item(), "in_flight", "Previous write lost its response.")
+                    self.run_saved(store)
+                    self.assertIsNone(store.active())
+        self.client.create_network.assert_not_called()
+
     def test_resume_after_commit_and_lost_create_response(self):
         second = {**PAYLOAD, "name": "Berlin", "ipAddress": "10.21.0.0"}
         with JobStore(self.path) as store:
@@ -589,17 +712,18 @@ class JobTests(unittest.TestCase):
             self.assertIsNone(store.active())
 
     def test_definitive_rejection_after_an_ambiguous_attempt_keeps_it_ambiguous(self):
-        with JobStore(self.path) as store:
+        with JobStore(self.path) as store, patch("secure_access.jobs.wait_for_rate_limit") as wait:
             store.start("create", "tenant-a", [PAYLOAD])
             self.client.create_network.side_effect = [
                 ApiError("timed out", uncertain=True),
-                ApiError("rate limited"),
+                ApiError("rate limited", status=429, retry_after=2),
             ]
             with self.assertRaises(ApiError):
                 self.run_saved(store)
             with self.assertRaises(ApiError):
                 self.run_saved(store, retry=lambda: True)
             self.assertEqual(store.next_item().state, "in_flight")
+        wait.assert_not_called()
 
     def test_does_not_replay_delete_after_lost_response(self):
         with JobStore(self.path) as store:
@@ -636,7 +760,7 @@ class JobTests(unittest.TestCase):
     def test_definitive_api_failure_is_safe_to_resume(self):
         with JobStore(self.path) as store:
             store.start("create", "tenant-a", [PAYLOAD])
-            self.client.create_network.side_effect = ApiError("rate limited", uncertain=False)
+            self.client.create_network.side_effect = ApiError("invalid network", status=400)
             with self.assertRaises(ApiError):
                 self.run_saved(store)
             self.assertEqual(store.next_item().state, "pending")
