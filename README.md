@@ -1,6 +1,11 @@
 # Secure Access tools
 
-`internal_networks.py` is an interactive terminal app for listing, backing up, importing and removing Cisco Secure Access internal networks. It saves each create or delete job locally so you can reopen it after an interruption.
+`secure-access-tools.py` opens an interactive terminal app for Cisco Secure Access.
+
+| Tool | What you can do |
+| --- | --- |
+| **Network management** | Search the internal network inventory, export a CSV backup, import a `name,cidr` CSV with the site picker, and remove selected or all networks after confirming a preview. |
+| **Log viewer** | Search the last 15 minutes of activity by IP address, action, or both. Page through results and inspect event details. |
 
 ## Set up and run
 
@@ -10,24 +15,32 @@ Use Python 3.10 or newer on macOS or desktop Linux. Linux needs an unlocked Free
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-python internal_networks.py
+python secure-access-tools.py
 ```
 
-1. Choose **Network management** to work with internal networks or **Log viewer** to search the last 15 minutes of Cisco activity.
-2. In Secure Access, create an API key with **Deployments → Internal Networks → Read / Write**. Open **Credentials**, enter the key ID and secret, and choose **Save and refresh**. [Cisco authentication guide](https://developer.cisco.com/docs/cloud-security/secure-access-api-authentication/)
-3. In **Networks**, choose **Export all to CSV** to save a backup of the current inventory before removing networks. Enter a new destination file. You can preview the backup in **Import CSV**.
-4. To create networks, use the exported CSV or copy and edit the two-column [example CSV](examples/internal-networks.csv). In **Import CSV**, enter the path and choose **Pick site** or enter a **Batch association** for rows without an ID. Validate the file and review the preview.
-5. To remove networks, mark rows with Space or Enter. Choose **Remove selected** or **Remove all**, then type the confirmation shown.
-6. After a timeout, crash, or power loss, reopen **Network management** and choose **Resume** in **Progress**.
+Create a Cisco Secure Access API key with the scopes for the tools you plan to use. In the app, open **Network management → Credentials**, enter the key ID and secret, and choose **Save and refresh**. [Cisco authentication guide](https://developer.cisco.com/docs/cloud-security/secure-access-api-authentication/)
 
-To opt into concurrent creates or deletes, set **Progress → Batch workers** to **2** or **3** before starting or resuming a job. The command-line equivalent is `python internal_networks.py --workers 3`.
+| Feature | API key permission |
+| --- | --- |
+| List and export internal networks | **Deployments → Internal Networks → Read-Only** |
+| Create and delete internal networks | **Deployments → Internal Networks → Read / Write** |
+| Pick a site for an import batch | **Deployments → Sites → Read-Only** |
+| Search activity | **Reports → Granular Events → Read-Only** |
 
-Click the tabs or use **F1–F4** to switch views. **F10** returns to the main menu. **Tab** moves between controls. Run `python internal_networks.py --plain` for the numbered menu on limited terminals.
+## Network management
 
-The key ID and secret go into macOS Keychain or Linux Secret Service. The progress database lives outside the checkout and contains the job plan and results. [.gitignore](.gitignore) excludes local CSVs, common credential files, and progress files.
+1. In **Networks**, filter the inventory or use **Export all to CSV** to save a backup.
+2. To create networks, open **Import CSV**, enter the path to a backup or the two-column [example CSV](examples/internal-networks.csv), and choose **Pick site** or enter a **Batch association** for rows without one. Validate the file and review the preview. Names are capped at 49 characters.
+3. To delete networks, mark rows with **Space** or **Enter** and choose **Remove selected**, or choose **Remove all**. Review the preview and type the confirmation shown.
 
-See the [operator guide](docs/internal-networks.md) for CSV fields, job recovery, and supported API endpoints.
+The app saves progress as it runs. Use **Progress → Pause** or **Resume** to control a batch. Set **Batch workers** to **2** or **3** before starting or resuming to overlap independent requests. You can also launch with `python secure-access-tools.py --workers 3`. [Network management guide](docs/internal-networks.md)
 
-For log searches, enable **Reports → Granular Events → Read-Only** on the API key. Open **Log viewer**, enter an IP address or select an action, and choose **Search**. [Log viewer guide](docs/activity-logs.md)
+## Log viewer
 
-The full-screen interface uses the [BHNOC terminal theme](docs/tui-theme.md).
+Choose **Log viewer** from the main menu. Enter an IP address, select an action, or combine both filters. Choose **Search** to refresh the last 15 minutes. Use **Previous** and **Next** to page through results within that search window. [Log viewer guide](docs/activity-logs.md)
+
+## Navigation and storage
+
+Click tabs or use **F1–F4** to switch Network management views. **F10** returns to the main menu, and **Tab** moves between controls. Run `python secure-access-tools.py --plain` for the numbered interface. The full-screen interface uses the [BHNOC terminal theme](docs/tui-theme.md).
+
+Credentials go into macOS Keychain or Linux Secret Service. The progress database lives outside the checkout. [.gitignore](.gitignore) excludes local CSVs, common credential files, and progress files.

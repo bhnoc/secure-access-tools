@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use `secure-access-tools.py` as the launcher and document both tools and their API permissions in the README.
 - Add a full-screen terminal app with keyboard and mouse navigation, filterable network selection, CSV preview, and masked credential entry.
 - Apply the BHNOC dark palette, keyboard focus, selection, and status styles throughout the full-screen interface.
 - Add a main menu for network management and a log viewer that searches the last 15 minutes by IP address and action.

@@ -6,6 +6,8 @@ import io
 import json
 import os
 import stat
+import subprocess
+import sys
 import tempfile
 from threading import Barrier, Event, get_ident
 import unittest
@@ -14,11 +16,11 @@ from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request
 
-from internal_networks import Terminal, main, run_plain
 from secure_access.api import (
     DEPLOYMENT_WINDOWS, ApiError, ClientSession, Credentials, RequestBudget, RequestStopped, SecureAccess,
     request_admission,
 )
+from secure_access.cli import Terminal, main, run_plain
 from secure_access.credentials import configure_credentials, read_credentials, validate_credentials
 from secure_access.csv_export import export_networks
 from secure_access.csv_input import read_networks, select_rows
@@ -34,9 +36,16 @@ def csv_source(rows):
 
 
 class EntryPointTests(unittest.TestCase):
+    def test_renamed_launcher_exposes_the_cli_options(self):
+        script = Path(__file__).resolve().parents[1] / "secure-access-tools.py"
+        result = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--plain", result.stdout)
+        self.assertIn("--workers", result.stdout)
+
     def test_interactive_crash_returns_failure_status(self):
         app = Mock(return_code=1)
-        with patch("sys.stdin.isatty", return_value=True), patch("sys.argv", ["internal_networks.py"]):
+        with patch("sys.stdin.isatty", return_value=True), patch("sys.argv", ["secure-access-tools.py"]):
             with patch("secure_access.tui.InteractiveTerminal", return_value=app):
                 self.assertEqual(main(), 1)
         app.close_worker.assert_called_once_with()
@@ -44,8 +53,8 @@ class EntryPointTests(unittest.TestCase):
     def test_plain_menu_reuses_the_client_session_when_returning_to_network_management(self):
         with (
             patch("builtins.input", side_effect=["1", "1", "0"]),
-            patch("internal_networks.JobStore"),
-            patch("internal_networks.Terminal") as terminal,
+            patch("secure_access.cli.JobStore"),
+            patch("secure_access.cli.Terminal") as terminal,
             redirect_stdout(io.StringIO()),
         ):
             run_plain()

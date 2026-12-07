@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 from __future__ import annotations
 
 from argparse import ArgumentParser
@@ -7,13 +6,13 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from secure_access.activity import ACTIVITY_PAGE_SIZE, ActivityEvent, ActivityQuery, utc_time
-from secure_access.api import ApiError, ClientSession, SecureAccess
-from secure_access.credentials import configure_credentials, read_credentials
-from secure_access.csv_export import export_networks
-from secure_access.csv_input import MissingAssociation, read_networks, select_rows
-from secure_access.jobs import MAX_WORKERS, STATE_LABELS, JobStore, network_label, run_job
-from secure_access.networks import display_name
+from .activity import ACTIVITY_PAGE_SIZE, ActivityEvent, ActivityQuery, utc_time
+from .api import ApiError, ClientSession, SecureAccess
+from .credentials import configure_credentials, read_credentials
+from .csv_export import export_networks
+from .csv_input import MissingAssociation, read_networks, select_rows
+from .jobs import MAX_WORKERS, STATE_LABELS, JobStore, network_label, run_job
+from .networks import display_name
 
 
 FEATURE_MENU = """
@@ -283,7 +282,7 @@ def run_plain(*, workers: int = 1) -> None:
 
 
 def main() -> int:
-    parser = ArgumentParser(description="Manage Cisco Secure Access internal networks in a terminal.")
+    parser = ArgumentParser(description="Manage Cisco Secure Access internal networks and search activity in a terminal.")
     parser.add_argument("--plain", action="store_true", help="use the numbered menu on limited terminals")
     parser.add_argument("--workers", type=int, choices=range(1, MAX_WORKERS + 1), default=1,
                         help="initial number of workers per create or delete batch (default: 1)")
@@ -294,7 +293,7 @@ def main() -> int:
 
     if not args.plain:
         try:
-            from secure_access.tui import InteractiveTerminal
+            from .tui import InteractiveTerminal
         except ModuleNotFoundError as error:
             if error.name not in ("textual", "rich"):
                 raise
@@ -312,7 +311,3 @@ def main() -> int:
     except (EOFError, KeyboardInterrupt):
         print("\nExiting. Any unfinished job remains saved.")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
