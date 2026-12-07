@@ -1,0 +1,37 @@
+# Credentials and local settings
+.env
+.env.*
+*.env
+*.env.*
+secrets/
+credentials/
+secrets.*
+credentials.*
+!/secure_access/credentials.py
+api_key*
+api-key*
+*.pem
+*.key
+*.p12
+*.pfx
+*.keychain
+*.keychain-db
+keyringrc.cfg
+
+# Network CSVs and local recovery files
+*.[cC][sS][vV]
+*.[cC][sS][vV].*
+!/examples/internal-networks.csv
+*.sqlite*
+*.db
+*.db-*
+session.lock
+*.log
+
+# Python and local development
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store

@@ -1,0 +1,382 @@
+Screen {
+    background: $background;
+    color: $foreground;
+}
+
+#masthead {
+    height: 4;
+    align-vertical: middle;
+    padding: 0 2;
+    background: $surface;
+    border-bottom: solid $noc-line;
+}
+
+#app-title {
+    width: auto;
+    text-style: bold;
+}
+
+#surface-title {
+    width: auto;
+    margin-left: 2;
+    color: $noc-muted;
+}
+
+#home-nav {
+    dock: right;
+    width: auto;
+    min-width: 0;
+    padding: 0 1;
+}
+
+#features {
+    height: 1fr;
+}
+
+.feature-menu {
+    width: 64;
+    max-width: 100%;
+    padding: 1 2;
+}
+
+.feature-heading {
+    height: 2;
+    text-style: bold;
+}
+
+.feature-menu Button {
+    width: 26;
+    max-width: 100%;
+    margin-top: 1;
+}
+
+TabbedContent {
+    height: 1fr;
+}
+
+ContentTabs {
+    margin: 0 1;
+}
+
+ContentTabs Tab {
+    color: $noc-muted;
+}
+
+ContentTabs Tab:hover {
+    color: $foreground;
+}
+
+ContentTabs Tab.-active {
+    color: $noc-active-foreground;
+}
+
+ContentTabs:focus Tab.-active {
+    color: $noc-ring;
+    background: $noc-active-surface;
+    text-style: underline;
+}
+
+ContentTabs Underline > .underline--bar {
+    color: $noc-active-edge;
+    background: $noc-line;
+}
+
+TabPane {
+    padding: 0 1;
+}
+
+.toolbar {
+    height: 3;
+}
+
+.toolbar Button {
+    min-width: 0;
+    width: auto;
+    margin-right: 1;
+    padding: 0 2;
+}
+
+Button.-style-default {
+    background: $surface;
+    color: $foreground;
+    border: round $noc-input-edge;
+    text-style: none;
+}
+
+Button.-style-default:hover {
+    background: $secondary;
+    border: round $noc-input-edge;
+}
+
+Button.-style-default.-primary {
+    background: $primary;
+    color: $noc-primary-foreground;
+    border: round $primary;
+}
+
+Button.-style-default.-primary:hover {
+    background: $noc-primary-hover;
+    border: round $noc-primary-hover;
+}
+
+Button.-style-default.-error {
+    background: $error;
+    color: $noc-primary-foreground;
+    border: round $error;
+}
+
+Button.-style-default.-error:hover {
+    background: $noc-destructive-hover;
+    border: round $noc-destructive-hover;
+}
+
+#remove-all {
+    background: $noc-danger-wash;
+    color: $error;
+    border: round $noc-input-edge;
+}
+
+#remove-all:hover {
+    border: round $error;
+}
+
+Button.-style-default:focus, #remove-all:focus {
+    border: round $noc-ring;
+    text-style: bold;
+    background-tint: transparent;
+}
+
+Button.-style-default.-active {
+    tint: $background 15%;
+}
+
+Button.-style-default:disabled, #remove-all:disabled {
+    color: $noc-muted;
+    background: $background;
+    border: round $noc-line;
+    text-opacity: 1;
+}
+
+#inventory-filter, #csv-association {
+    width: 1fr;
+    min-width: 0;
+}
+
+#export-all {
+    margin-left: 1;
+    margin-right: 0;
+}
+
+#log-viewer {
+    padding: 0 1;
+}
+
+#activity-ip {
+    width: 1fr;
+    min-width: 0;
+}
+
+#activity-action {
+    width: 20;
+    margin: 0 1;
+}
+
+#activity-detail {
+    max-height: 3;
+}
+
+Input, Select > SelectCurrent {
+    background: $surface;
+    color: $foreground;
+    border: round $noc-input-edge;
+}
+
+Select > SelectCurrent {
+    padding: 0 1;
+}
+
+Input:focus, Select:focus > SelectCurrent {
+    border: round $noc-ring;
+    background-tint: transparent;
+}
+
+Input > .input--placeholder {
+    color: $noc-muted;
+}
+
+Input > .input--selection {
+    background: $noc-ring;
+    color: $noc-primary-foreground;
+}
+
+Select > SelectOverlay {
+    background: $surface;
+    border: round $noc-line;
+}
+
+SelectOverlay > .option-list--option-highlighted {
+    background: $noc-active-surface;
+    color: $noc-active-foreground;
+}
+
+DataTable {
+    height: 1fr;
+    background: $background;
+    border: round $noc-line;
+    scrollbar-size-vertical: 1;
+    scrollbar-size-horizontal: 1;
+}
+
+DataTable > .datatable--header {
+    background: $surface;
+    color: $noc-muted;
+    text-style: bold;
+}
+
+DataTable > .datatable--even-row {
+    background: $surface;
+}
+
+DataTable > .datatable--odd-row {
+    background: $background;
+}
+
+DataTable > .datatable--cursor {
+    background: $noc-active-surface;
+    color: $noc-active-foreground;
+}
+
+DataTable:focus {
+    border: round $noc-ring;
+    background-tint: transparent;
+}
+
+DataTable:focus > .datatable--cursor {
+    background: $noc-active-surface;
+    color: $noc-active-foreground;
+    text-style: underline;
+}
+
+.hint {
+    height: auto;
+    color: $noc-muted;
+    padding: 0 1;
+}
+
+#status {
+    height: auto;
+    min-height: 2;
+    max-height: 4;
+    padding: 0 2;
+    color: $foreground;
+    background: $surface;
+    border-top: solid $noc-line;
+}
+
+#status.error {
+    color: $error;
+    background: $noc-danger-wash;
+}
+
+Footer {
+    background: $surface;
+    color: $noc-muted;
+}
+
+#job-bar {
+    height: 1;
+    width: 1fr;
+    padding: 0 1;
+}
+
+#batch-worker-settings Label {
+    width: auto;
+    margin: 1 1 0 0;
+}
+
+#batch-workers {
+    width: 17;
+}
+
+#job-bar Bar > .bar--bar {
+    color: $success;
+}
+
+#item-note {
+    max-height: 3;
+}
+
+#vault-form {
+    width: 62;
+    max-width: 100%;
+    height: 1fr;
+    padding: 1 1 0 1;
+}
+
+#vault-form Button {
+    margin-top: 1;
+}
+
+.field-label {
+    margin-left: 1;
+    color: $noc-muted;
+}
+
+Confirm, ExportDestination, SitePicker {
+    align: center middle;
+    background: black 50%;
+}
+
+#confirm-panel, #export-panel, #site-panel {
+    width: 82;
+    max-width: 96%;
+    height: auto;
+    max-height: 96%;
+    padding: 0 1;
+    background: $surface;
+    border: round $noc-input-edge;
+}
+
+#confirm-title, #export-title, #site-title {
+    height: auto;
+    padding: 1 1 0 1;
+    text-style: bold;
+}
+
+#export-panel {
+    width: 67;
+}
+
+#export-path {
+    margin: 1 0;
+}
+
+#site-panel {
+    width: 67;
+    height: 22;
+}
+
+#site-list {
+    height: 1fr;
+    background: $background;
+    border: round $noc-line;
+}
+
+#site-list:focus {
+    border: round $noc-ring;
+}
+
+#site-list > .option-list--option-highlighted {
+    background: $noc-active-surface;
+    color: $noc-active-foreground;
+}
+
+#confirmation-networks {
+    height: 7;
+    margin-top: 1;
+    border: none;
+}
+
+#confirmation-detail {
+    max-height: 2;
+}
